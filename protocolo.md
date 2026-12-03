@@ -27,3 +27,18 @@
   - *Interna:* Diferença de 207 km entre `europe-west1` (319 km) e `eu-west-1` (526 km) até Londres, além de rotas de rede distintas.
   - *Construção:* Medição de armazenamento de objetos via gateways Fly.io (não Google Drive) e ausência de descrição da ferramenta de medição no Readme da base.
   - *Externa:* Recorte restrito a uma origem (`lhr`), dois provedores, tamanho de 10 MB e período de out/2024 a jan/2025.
+
+## Complementações datadas
+
+### 03/12/2026 — ampliação para 6 provedores (pedida na orientação do professor)
+O resultado Google vs Amazon já era conhecido quando esta ampliação foi registrada; os demais pares, não. Foi acrescentada uma análise com os 6 provedores que a base tem na origem `lhr`, 10 MB: OVH `GRA` (188 km), Google `europe-west1` (319 km), Microsoft `WEST EUROPE` (380 km), Amazon `eu-west-1` (526 km), Exoscale `Geneva` (757 km) e Scaleway `Warsaw` (1.472 km). Cada um tem uma única região nesse recorte e está presente em todos os 5.461 instantes (confirmado por contagem, sem ler tempos). A base e a versão são as mesmas; nenhuma outra origem ou tamanho entra na amostra.
+
+- **Desenho:** blocos completos (bloco = instante; k = 6 tratamentos; n = 5.461 blocos, muito acima de 30 por grupo).
+- **H0 global:** os 6 provedores têm a mesma distribuição de tempo de download. **H1:** pelo menos um difere.
+- **Teste global:** Friedman, $\alpha = 0,05$; tamanho de efeito: *W* de Kendall.
+- **Comparações par a par (15 pares):** Wilcoxon de postos sinalizados bilateral com correção de Holm (família de 15), com Hodges-Lehmann e IC 95% (postos das médias de Walsh) e $r = Z/\sqrt{n}$.
+- **Gráficos (pandas):** (1) boxplots dos 6 provedores; (2) diferenças par a par com IC; (3) tempo mediano contra distância; (4) mediana diária ao longo do tempo (exploratório).
+- Tudo o que não está listado aqui é exploratório e deve ser rotulado assim. Testes confirmatórios da ampliação: 1 global + 15 par a par. O resultado Google vs Amazon passa a ser um dos 15 pares.
+
+### 20/11/2026 — regra de escolha da origem (antes da leitura dos tempos)
+A primeira regra (origem com mais pares completos) empatou entre `lhr`, `fra` e `sjc` (diferença menor que 1%) e foi substituída por: (a) menor diferença de `distance_km` entre as regiões dos dois provedores; (b) desempate pelo número de pares completos. Recorte congelado: origem `lhr`, Google `europe-west1` (319 km), Amazon `eu-west-1` (526 km), diferença de 207 km, 10.000.000 bytes, n = 5.461 pares.
