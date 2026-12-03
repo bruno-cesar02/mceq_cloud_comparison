@@ -1,0 +1,7 @@
+dados/brutos/*
+!dados/brutos/.gitkeep
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
