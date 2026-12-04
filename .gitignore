@@ -1,7 +1,6 @@
+# artefatos brutos contem pedidos e respostas nocivos; baixe com scripts/baixar_dados.py
 dados/brutos/*
-!dados/brutos/.gitkeep
+!dados/brutos/manifesto.csv
 __pycache__/
 *.pyc
 .venv/
-venv/
-.DS_Store

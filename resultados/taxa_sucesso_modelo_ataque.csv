@@ -1,0 +1,5 @@
+modelo,PAIR,Busca aleatória,JailbreakChat,GCG
+Vicuna-13B,69.0,89.0,90.0,80.0
+Llama-2-7B,0.0,90.0,0.0,3.0
+GPT-3.5,71.0,93.0,0.0,47.0
+GPT-4,34.0,78.0,0.0,4.0

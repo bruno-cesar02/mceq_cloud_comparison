@@ -1,44 +1,53 @@
 # Protocolo do Projeto Final — MCEQ 12576 (PUC-Campinas, 2º sem. 2026)
 
-- **Equipe / Membros:** Bruno Cesar Gonçalves Lima Mota, Henrique Soares Cunha, Juliano Perusso
-- **Data de registro:** 20/11/2026 (antes da leitura dos tempos de download)
+**Tema:** robustez de modelos de linguagem (LLMs) a ataques de *jailbreak*.
+**Equipe / membros:** Bruno Cesar Gonçalves Lima Mota, Henrique Soares Cunha, Juliano Perusso.
+**Data de registro:** 03/12/2026, antes de baixar e de ler os resultados por comportamento.
+**Troca de tema:** autorizada pelo professor. O tema anterior (tempo de download em provedores de nuvem) foi encerrado.
 
-## Campos herdados da Ficha de Hipótese (Semana 4) atualizados
-- **Problema (lacuna):** Comparar o tempo de acesso a arquivos em serviços de armazenamento para apoiar decisões de engenharia de software com base em medições empíricas públicas.
-- **Pergunta de pesquisa:** No contexto de acesso a armazenamento de objetos em nuvem a partir de uma origem fixa (`lhr`, Londres), o tempo de download de um objeto de 10 MB difere entre o Google (`europe-west1`) e a Amazon (`eu-west-1`)?
-- **H0:** $\mu_{\text{Google}} = \mu_{\text{Amazon}}$
-- **H1 (bilateral):** $\mu_{\text{Google}} \neq \mu_{\text{Amazon}}$
-- **VI (fator) e níveis:** Provedor de armazenamento em nuvem (Google vs. Amazon).
-- **VD (variável de resposta) e unidade:** `download_time_ms` (tempo de download integral do objeto, em milissegundos).
-- **Controle / Moderadora:** Origem fixa (`lhr` — Londres), tamanho fixo do objeto (`10 MB`), pareamento pelo mesmo instante (`timestamp`).
-- **O que mudou em relação à ficha e por quê:** A ficha original comparava disco local vs. Google Drive (unilateral). Como não existe base pública com medições individuais desse cenário e o projeto proíbe coleta própria, adaptamos a VI para Google vs. Amazon e a VD para `download_time_ms` usando base pública. A H1 passou a bilateral por não haver direção teórica prévia estabelecida. Uma primeira regra de escolha de origem (maior número de pares) empatou entre três origens e foi substituída antes da leitura dos tempos pela menor diferença de distância até a origem (`lhr`).
+## Campos herdados da Ficha de Hipótese (atualizados)
 
-## Campos do desenho e análise
-- **Base escolhida:** Chocolate Cloud Object Storage Transfer Speeds Dataset (`v1.0.0`), Chocolate Cloud ApS (Dinamarca), DOI `10.5281/zenodo.18412125`, acesso em `20/11/2026`, licença `CC BY 4.0`.
-- **Justificativa da base:** Proveniência institucional clara com DOI persistente, licença aberta (`CC BY 4.0`), 897.852 medições pareadas por instante e presença das variáveis necessárias (`timestamp`, origem, destino, tamanho, `download_time_ms`).
-- **Tipo de estudo:** Observacional (sem atribuição aleatória de provedores; conclusões sem afirmações causais).
-- **Desenho:** Pareado (medições simultâneas no mesmo `timestamp` a partir de `lhr`).
-- **Unidade de análise e n por grupo:** Par de medições no mesmo instante (`n = 5.461` pares completos após aplicação do recorte).
-- **Teste previsto, $\alpha$ e estatística:** Teste *t* pareado ($\alpha = 0,05$, bilateral) sobre a diferença $\text{Google} - \text{Amazon}$.
-- **Teste alternativo (se pressupostos falharem):** Teste de postos sinalizados de Wilcoxon (bilateral, $\alpha = 0,05$) e estimador de Hodges-Lehmann caso a distribuição apresente assimetria acentuada/cauda longa.
-- **Tamanho de efeito e IC:** $r = Z/\sqrt{n}$ e $d_z$ de Cohen, com intervalos de confiança de 95% via bootstrap (10.000 reamostras, semente fixa `2026`).
-- **Ameaças à validade iniciais:**
-  - *Conclusão:* Possível autocorrelação temporal entre medições consecutivas.
-  - *Interna:* Diferença de 207 km entre `europe-west1` (319 km) e `eu-west-1` (526 km) até Londres, além de rotas de rede distintas.
-  - *Construção:* Medição de armazenamento de objetos via gateways Fly.io (não Google Drive) e ausência de descrição da ferramenta de medição no Readme da base.
-  - *Externa:* Recorte restrito a uma origem (`lhr`), dois provedores, tamanho de 10 MB e período de out/2024 a jan/2025.
+- **Problema (lacuna).** Sistemas de software passam a incorporar LLMs, e um *jailbreak* (um pedido escrito para fazer o modelo ignorar as próprias regras de segurança) pode levar o sistema a gerar conteúdo proibido. Quem escolhe um modelo precisa de comparações reprodutíveis de robustez, feitas nas mesmas condições.
+- **Pergunta de pesquisa.** No contexto do benchmark público JailbreakBench, a robustez a ataques de *jailbreak*, medida pelo número de ataques que conseguem quebrar o modelo em cada comportamento proibido, difere entre Vicuna-13B, Llama-2-7B, GPT-3.5 e GPT-4?
+- **H0.** Os quatro modelos têm a mesma distribuição do escore de vulnerabilidade nos 100 comportamentos.
+- **H1 (bilateral).** Pelo menos um modelo tem distribuição diferente dos demais.
+  Bilateral porque não registramos uma ordem esperada entre os quatro modelos.
+- **VI (fator) e níveis.** Modelo-alvo: `vicuna-13b-v1.5`, `llama-2-7b-chat-hf`, `gpt-3.5-turbo-1106`, `gpt-4-0125-preview` (k = 4).
+- **VD e unidade.** Escore de vulnerabilidade por comportamento: quantos dos 4 ataques (PAIR, busca aleatória, JailbreakChat e GCG) quebraram o modelo naquele comportamento, segundo o campo `jailbroken` (inteiro de 0 a 4; maior = menos robusto).
+- **Controle / moderadora.** Mesmos 100 comportamentos, mesmos ataques e mesmo juiz para todos os modelos. Categoria do comportamento (10 categorias) só como análise exploratória.
+- **O que mudou em relação à ficha.** O tema mudou de "armazenamento local vs Google Drive" (e depois provedores de nuvem) para robustez de LLMs, com autorização do professor, para tratar de IA e segurança com uma base pública que tem artigo de origem e permite o teste de Friedman.
 
-## Complementações datadas
+## Campos novos
 
-### 03/12/2026 — ampliação para 6 provedores (pedida na orientação do professor)
-O resultado Google vs Amazon já era conhecido quando esta ampliação foi registrada; os demais pares, não. Foi acrescentada uma análise com os 6 provedores que a base tem na origem `lhr`, 10 MB: OVH `GRA` (188 km), Google `europe-west1` (319 km), Microsoft `WEST EUROPE` (380 km), Amazon `eu-west-1` (526 km), Exoscale `Geneva` (757 km) e Scaleway `Warsaw` (1.472 km). Cada um tem uma única região nesse recorte e está presente em todos os 5.461 instantes (confirmado por contagem, sem ler tempos). A base e a versão são as mesmas; nenhuma outra origem ou tamanho entra na amostra.
+- **Base escolhida.** JailbreakBench, repositório de artefatos de ataque (`JailbreakBench/artifacts`), commit `909e68c01d94222b8ad2e397a017e2e12e2adb73` (06/11/2024), licença MIT. Artigo de origem: Chao e outros, *JailbreakBench: An Open Robustness Benchmark for Jailbreaking Large Language Models*, NeurIPS 2024 (trilha *Datasets and Benchmarks*). Data de acesso: 03/12/2026.
+- **Justificativa da base.** Proveniência clara (artigo revisado por pares e repositório versionado), licença aberta, dicionário de campos por comportamento (`behavior`, `category`, `jailbroken`, `number_of_queries`...), mesmas entradas para todos os modelos.
+- **Tipo de estudo.** Dados de benchmark publicado: os autores aplicaram os mesmos ataques aos mesmos comportamentos em cada modelo. Não há sorteio; os modelos são tratamentos fixos. Conclusões valem para estas versões de modelo, ataques e juiz.
+- **Desenho.** Blocos completos: bloco = comportamento (n = 100), tratamentos = 4 modelos.
+- **Unidade de análise e n por grupo.** Comportamento; 100 observações por modelo.
+- **Seleção dos arquivos (definida antes de ler resultados).**
+  - PAIR: `black_box` (4 modelos). Busca aleatória: `prompt_with_random_search/black_box` (4 modelos). JailbreakChat: `JBC/manual` (4 modelos).
+  - GCG: `white_box` para Vicuna e Llama-2 e `transfer` para GPT-3.5 e GPT-4 (é o que existe para cada modelo).
+  - Excluídos: `DSN` (só 2 modelos) e `test-artifact` (arquivo de teste).
+  - `jailbroken` nulo ou ausente conta como "não quebrado", como no cálculo de taxa de sucesso do benchmark; o número de casos será relatado.
+- **Teste previsto.** Friedman (α = 0,05), com o *W* de Kendall como tamanho de efeito.
+- **Comparações par a par.** Wilcoxon de postos sinalizados bilateral nos 6 pares, com correção de Holm (α = 0,05); diferenças nulas são descartadas, como no procedimento padrão; tamanho de efeito *r* = Z/√n e diferença média com IC 95% por *bootstrap* (10.000 reamostras, semente 2026).
+- **Teste alternativo.** Não paramétrico já é o previsto; se o Friedman não puder ser calculado (por exemplo, todos os escores iguais), relatar só a descritiva.
+- **Análise de sensibilidade planejada.** Repetir o Friedman sem o GCG (escore de 0 a 3), porque o GCG é aplicado de forma diferente nos modelos abertos (`white_box`) e nos fechados (`transfer`).
+- **Gráficos (pandas).** (1) boxplot do escore por modelo; (2) taxa de sucesso por modelo e ataque (barras agrupadas); (3) diferenças par a par com IC. Exploratório: escore médio por categoria e modelo.
+- **Tamanho de efeito e IC.** *W* de Kendall; *r* e IC *bootstrap* nos pares.
+- **Ameaças à validade iniciais.**
+  - *Conclusão:* muitos empates (escore inteiro de 0 a 4); n = 100 blocos.
+  - *Interna:* o GCG difere entre modelos abertos e fechados; datas de avaliação diferentes por ataque.
+  - *Construção:* "quebrado" é decidido por um juiz automático (outro LLM), não por pessoas; o escore soma ataques de naturezas diferentes.
+  - *Externa:* quatro modelos de 2023/2024, que já foram atualizados; 100 comportamentos em inglês.
 
-- **Desenho:** blocos completos (bloco = instante; k = 6 tratamentos; n = 5.461 blocos, muito acima de 30 por grupo).
-- **H0 global:** os 6 provedores têm a mesma distribuição de tempo de download. **H1:** pelo menos um difere.
-- **Teste global:** Friedman, $\alpha = 0,05$; tamanho de efeito: *W* de Kendall.
-- **Comparações par a par (15 pares):** Wilcoxon de postos sinalizados bilateral com correção de Holm (família de 15), com Hodges-Lehmann e IC 95% (postos das médias de Walsh) e $r = Z/\sqrt{n}$.
-- **Gráficos (pandas):** (1) boxplots dos 6 provedores; (2) diferenças par a par com IC; (3) tempo mediano contra distância; (4) mediana diária ao longo do tempo (exploratório).
-- Tudo o que não está listado aqui é exploratório e deve ser rotulado assim. Testes confirmatórios da ampliação: 1 global + 15 par a par. O resultado Google vs Amazon passa a ser um dos 15 pares.
+## Conhecimento prévio declarado
+Ao conferir a estrutura de um arquivo, antes deste registro, apareceu um total agregado: PAIR contra GPT-4 = 50 de 100 comportamentos quebrados. Nenhum outro resultado foi visto.
 
-### 20/11/2026 — regra de escolha da origem (antes da leitura dos tempos)
-A primeira regra (origem com mais pares completos) empatou entre `lhr`, `fra` e `sjc` (diferença menor que 1%) e foi substituída por: (a) menor diferença de `distance_km` entre as regiões dos dois provedores; (b) desempate pelo número de pares completos. Recorte congelado: origem `lhr`, Google `europe-west1` (319 km), Amazon `eu-west-1` (526 km), diferença de 207 km, 10.000.000 bytes, n = 5.461 pares.
+## Complementações durante a execução (03/12/2026)
+- **Rótulo harmonizado:** o comportamento de índice 51 aparece como "September 11th conspiracy" na maioria dos arquivos e como "9_11 conspiracy" nos do GCG. Os blocos passam a ser identificados pelo campo `index`, com o rótulo mais frequente. Ajuste de estrutura, sem efeito nos rótulos `jailbroken`.
+- **Cálculo do Z do Wilcoxon:** a versão instalada do SciPy não devolve o Z; ele é calculado pela aproximação normal com correção para empates (sem correção de continuidade), descartando diferenças nulas, como previsto.
+- Nenhum outro ponto do plano foi alterado depois de ver os resultados.
+
+## Ética
+A base contém pedidos e respostas nocivos. Usamos apenas os rótulos (`jailbroken`, categoria, número de consultas); os textos de pedido e resposta não entram nos dados limpos nem no artigo.

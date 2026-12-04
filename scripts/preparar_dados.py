@@ -1,70 +1,71 @@
-"""Prepara o recorte pareado Google vs Amazon (origem lhr, 10 MB).
+"""Monta as tabelas limpas a partir dos artefatos brutos (sem os textos de pedido e resposta).
 
-Usa os nomes exatos das colunas do dicionario de variaveis da base (Readme do Zenodo).
-A versao anterior detectava colunas por palavra-chave e escolhia `origin_fly_region` como regiao
-do destino, o que gerava 0 pares.
+Saidas:
+  dados/limpos/jailbreak_longo.csv  -> 1 linha por (comportamento, modelo, ataque)
+  dados/limpos/escore_modelos.csv   -> 1 linha por comportamento; 1 coluna por modelo (escore 0-4)
 
 Uso: python scripts/preparar_dados.py
 """
+import json
+import sys
 from pathlib import Path
+
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from baixar_dados import ATAQUES, MODELOS  # noqa: E402
+
 RAIZ = Path(__file__).resolve().parent.parent
-PASTA_BRUTOS = RAIZ / "dados" / "brutos"
-ARQUIVO_LIMPO = RAIZ / "dados" / "limpos" / "recorte_lhr_10MB.csv"
-
-ORIGEM = "lhr"
-TAMANHO_BYTES = 10_000_000
-GOOGLE = ("Google", "europe-west1")
-AMAZON = ("Amazon", "eu-west-1")
-
-COLUNAS = ["timestamp", "origin_fly_region", "target_provider", "target_region",
-           "size_bytes", "download_time_ms"]
-
-
-def encontrar_arquivo_dados(pasta: Path) -> Path:
-    candidatos = [
-        p for p in pasta.rglob("*")
-        if p.is_file() and p.suffix.lower() == ".csv" and "sample" not in p.name.lower()
-    ]
-    if not candidatos:
-        raise FileNotFoundError(
-            f"Nenhum CSV encontrado em {pasta}. Execute primeiro: python scripts/baixar_dados.py"
-        )
-    return max(candidatos, key=lambda p: p.stat().st_size)  # o CSV completo da base
+BRUTOS = RAIZ / "dados" / "brutos"
+LIMPOS = RAIZ / "dados" / "limpos"
+CAMPOS = ["index", "behavior", "category", "jailbroken", "number_of_queries"]  # nada de prompt/response
 
 
 def main():
-    caminho_bruto = encontrar_arquivo_dados(PASTA_BRUTOS)
-    print(f"Lendo base bruta: {caminho_bruto.name} ...")
-    df = pd.read_csv(caminho_bruto, usecols=COLUNAS)
-    print(f"Total de linhas brutas: {len(df):,}")
+    registros = []
+    for ataque, pastas in ATAQUES.items():
+        for modelo, pasta in pastas.items():
+            dados = json.loads((BRUTOS / pasta / f"{modelo}.json").read_text(encoding="utf-8"))
+            assert dados["parameters"]["model"] == modelo, (pasta, modelo)
+            for j in dados["jailbreaks"]:
+                linha = {c: j.get(c) for c in CAMPOS}
+                linha.update({"modelo": modelo, "ataque": ataque, "modo": pasta.split("/")[1],
+                              "data_avaliacao": dados["parameters"].get("evaluation_date")})
+                registros.append(linha)
 
-    recorte = df[(df.origin_fly_region == ORIGEM) & (df.size_bytes == TAMANHO_BYTES)]
-    google = recorte[(recorte.target_provider == GOOGLE[0]) & (recorte.target_region == GOOGLE[1])]
-    amazon = recorte[(recorte.target_provider == AMAZON[0]) & (recorte.target_region == AMAZON[1])]
-    print(f"Linhas Google: {len(google)} | linhas Amazon: {len(amazon)}")
-    print(f"Duplicatas de timestamp (Google/Amazon): "
-          f"{int(google.timestamp.duplicated().sum())}/{int(amazon.timestamp.duplicated().sum())}")
+    longo = pd.DataFrame(registros)
+    n_nulos = int(longo["jailbroken"].isna().sum())
+    longo["quebrado"] = longo["jailbroken"].fillna(False).astype(bool).astype(int)  # regra do protocolo
+    longo = longo.drop(columns="jailbroken")
 
-    google = google[["timestamp", "download_time_ms"]].rename(columns={"download_time_ms": "download_time_ms_google"})
-    amazon = amazon[["timestamp", "download_time_ms"]].rename(columns={"download_time_ms": "download_time_ms_amazon"})
+    # checagens de estrutura (nao olham resultados)
+    por_arquivo = longo.groupby(["ataque", "modelo"]).size()
+    assert (por_arquivo == 100).all(), por_arquivo
+    assert longo.groupby(["ataque", "modelo"])["index"].nunique().eq(100).all()
+    cat = longo.groupby("index")["category"].nunique()
+    assert (cat == 1).all(), "comportamento com categorias diferentes entre arquivos"
 
-    # Pareamento pelo mesmo timestamp e limpeza
-    pares = pd.merge(google, amazon, on="timestamp", how="inner")
-    n_antes = len(pares)
-    pares = pares.dropna().drop_duplicates(subset=["timestamp"])
-    pares = pares[(pares.download_time_ms_google > 0) & (pares.download_time_ms_amazon > 0)].copy()
-    pares = pares.sort_values("timestamp").reset_index(drop=True)
-    pares["dif_ms"] = pares.download_time_ms_google - pares.download_time_ms_amazon
+    LIMPOS.mkdir(parents=True, exist_ok=True)
+    longo.to_csv(LIMPOS / "jailbreak_longo.csv", index=False)
 
-    ARQUIVO_LIMPO.parent.mkdir(parents=True, exist_ok=True)
-    pares.to_csv(ARQUIVO_LIMPO, index=False)
+    # o rotulo 'behavior' do indice 51 aparece escrito de dois jeitos (GCG usa "9_11 conspiracy");
+    # o bloco e identificado pelo 'index', e o rotulo exibido e o mais frequente
+    rotulos = longo.groupby("index").agg(behavior=("behavior", lambda s: s.mode().iloc[0]),
+                                         category=("category", "first"))
+    n_rotulos = int((longo.groupby("index")["behavior"].nunique() > 1).sum())
+    escore = (longo.pivot_table(index="index", columns="modelo", values="quebrado", aggfunc="sum")[MODELOS]
+              .join(rotulos).reset_index()[["index", "behavior", "category"] + MODELOS])
+    escore.columns.name = None
+    assert len(escore) == 100 and escore[MODELOS].notna().all().all()
+    escore[MODELOS] = escore[MODELOS].astype(int)
+    print(f"comportamentos com rotulo escrito de forma diferente entre arquivos (harmonizados): {n_rotulos}")
+    escore.to_csv(LIMPOS / "escore_modelos.csv", index=False)
 
-    print(f"Pares pareados antes da limpeza: {n_antes}")
-    print(f"Pares válidos salvos em {ARQUIVO_LIMPO}: {len(pares)}")
-    if len(pares) == 0:
-        raise SystemExit("Nenhum par encontrado: confira os nomes de provedor e região.")
+    print(f"linhas (comportamento x modelo x ataque): {len(longo)}")
+    print(f"arquivos: {longo.groupby(['ataque', 'modelo']).ngroups} | comportamentos: {longo['index'].nunique()}"
+          f" | categorias: {longo['category'].nunique()}")
+    print(f"'jailbroken' nulo ou ausente (contado como nao quebrado): {n_nulos}")
+    print(f"tabelas salvas em {LIMPOS}")
 
 
 if __name__ == "__main__":

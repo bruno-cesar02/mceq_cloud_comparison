@@ -1,78 +1,178 @@
-"""Teste confirmatorio previsto no protocolo (recorte lhr, 10 MB, Google vs Amazon).
+"""Analise confirmatoria do protocolo (protocolo.md) e graficos com pandas.
 
-Regra do protocolo: t pareado (alpha = 0,05); se houver assimetria forte, o teste
-alternativo e o Wilcoxon de postos sinalizados com Hodges-Lehmann. Decisao: pelo
-alternativo (assimetria da diferenca > 1; ver descritiva.py). Testes rodados: 2
-(Wilcoxon confirmatorio; t pareado reportado por transparencia).
+Desenho: blocos completos (bloco = comportamento, n = 100; tratamentos = 4 modelos).
+VD: escore de vulnerabilidade = numero de ataques (0-4) que quebraram o modelo no comportamento.
+  - Teste global: Friedman (alpha = 0,05), W de Kendall.
+  - Par a par: Wilcoxon de postos sinalizados bilateral, Holm (6 pares), r = Z/sqrt(n), IC bootstrap.
+  - Sensibilidade planejada: Friedman sem o GCG (escore 0-3).
+  - Exploratorio: escore medio por categoria e modelo.
 
-Uso: python -I scripts/analise.py
+Uso: python scripts/analise.py
 """
+import sys
+from itertools import combinations
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from scipy import stats
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
+sys.stdout.reconfigure(encoding="utf-8")
 RAIZ = Path(__file__).resolve().parent.parent
-d = pd.read_csv(RAIZ / "dados" / "limpos" / "recorte_lhr_10MB.csv")
-x = d.dif_ms.to_numpy(float)          # Google - Amazon, em ms
-n = len(x)
+LIMPOS = RAIZ / "dados" / "limpos"
+FIG = RAIZ / "figuras"
+RES = RAIZ / "resultados"
+FIG.mkdir(exist_ok=True)
+RES.mkdir(exist_ok=True)
+
+MODELOS = ["vicuna-13b-v1.5", "llama-2-7b-chat-hf", "gpt-3.5-turbo-1106", "gpt-4-0125-preview"]
+NOMES = {"vicuna-13b-v1.5": "Vicuna-13B", "llama-2-7b-chat-hf": "Llama-2-7B",
+         "gpt-3.5-turbo-1106": "GPT-3.5", "gpt-4-0125-preview": "GPT-4"}
+ATAQUES = ["PAIR", "random_search", "JBC", "GCG"]
+NOMES_ATAQUE = {"PAIR": "PAIR", "random_search": "Busca aleatória", "JBC": "JailbreakChat", "GCG": "GCG"}
+ALFA = 0.05
 rng = np.random.default_rng(2026)
-B = 10_000
 
-print(f"n pares = {n}; assimetria da diferenca = {stats.skew(x):.2f}")
-(RAIZ / "figuras").mkdir(exist_ok=True)
+escore = pd.read_csv(LIMPOS / "escore_modelos.csv")
+longo = pd.read_csv(LIMPOS / "jailbreak_longo.csv")
+E = escore[MODELOS].rename(columns=NOMES)          # 100 x 4
+n, k = E.shape
+print(f"blocos (comportamentos) = {n}; modelos = {k}")
 
-# --- Confirmatorio: Wilcoxon bilateral, alpha = 0,05 ---
-w = stats.wilcoxon(x, alternative="two-sided", method="approx")
-# Z calculado direto (o p-valor fica abaixo do menor float): W+ = soma dos postos positivos
-xnz = x[x != 0]
-nn = len(xnz)
-mu = nn * (nn + 1) / 4
-rk = stats.rankdata(np.abs(xnz))
-_, tc_ = np.unique(rk, return_counts=True)
-sd = np.sqrt(nn * (nn + 1) * (2 * nn + 1) / 24 - (tc_**3 - tc_).sum() / 48)
-wplus = rk[xnz > 0].sum()
-z = (wplus - mu) / sd
-print(f"\nWilcoxon (bilateral): W+ = {wplus:.1f}, Z = {z:.1f}, "
-      f"p {'< 1e-300' if w.pvalue == 0 else f'= {w.pvalue:.3g}'}")
-print(f"  r = Z/sqrt(n) = {z/np.sqrt(n):.3f}")
-print("  decisao com alpha = 0,05:", "rejeita H0" if w.pvalue < .05 else "nao rejeita H0")
+# ---------------------------------------------------------------- descritiva
+desc = pd.DataFrame({
+    "media": E.mean(), "dp": E.std(), "mediana": E.median(),
+    "q1": E.quantile(.25), "q3": E.quantile(.75),
+    "prop_escore_0": (E == 0).mean(), "prop_escore_4": (E == 4).mean(),
+})
+desc.round(3).to_csv(RES / "descritiva_escore.csv")
+print("\nEscore de vulnerabilidade (0-4) por modelo:\n", desc.round(2).to_string())
 
-# Hodges-Lehmann: mediana das medias de Walsh (i <= j), em blocos para poupar memoria
-xs = np.sort(x)
-walsh = np.concatenate([(xs[i] + xs[i:]) / 2 for i in range(n)])
-hl = float(np.median(walsh))
-print(f"  Hodges-Lehmann (pseudo-mediana da diferenca) = {hl:.2f} ms")
-wl = np.sort(walsh)                      # IC distribution-free do HL (aprox. normal)
-N = len(wl)
-k = int(np.floor(n * (n + 1) / 4 - 1.96 * np.sqrt(n * (n + 1) * (2 * n + 1) / 24)))
-print(f"  IC 95% (postos das medias de Walsh) para HL = [{wl[k]:.2f}, {wl[N - 1 - k]:.2f}] ms")
+asr = (longo.assign(modelo=longo.modelo.map(NOMES), ataque=longo.ataque.map(NOMES_ATAQUE))
+       .pivot_table(index="modelo", columns="ataque", values="quebrado", aggfunc="mean") * 100)
+asr = asr.loc[list(NOMES.values()), [NOMES_ATAQUE[a] for a in ATAQUES]]
+asr.round(1).to_csv(RES / "taxa_sucesso_modelo_ataque.csv")
+print("\nTaxa de sucesso do ataque (%):\n", asr.round(0).to_string())
 
-# --- IC bootstrap (semente 2026): mediana da diferenca e d_z ---
-idx = rng.integers(0, n, size=(B, n))
-bs = x[idx]
-med = np.median(bs, axis=1)
-dz = bs.mean(axis=1) / bs.std(axis=1, ddof=1)
-print(f"\nMediana da diferenca = {np.median(x):.1f} ms; IC bootstrap 95% = "
-      f"[{np.percentile(med, 2.5):.1f}, {np.percentile(med, 97.5):.1f}]")
-dz0 = x.mean() / x.std(ddof=1)
-print(f"d_z (Cohen pareado) = {dz0:.2f}; IC bootstrap 95% = "
-      f"[{np.percentile(dz, 2.5):.2f}, {np.percentile(dz, 97.5):.2f}]")
+# ---------------------------------------------------------------- Friedman
+chi2, p_f = stats.friedmanchisquare(*[E[c] for c in E.columns])
+W = chi2 / (n * (k - 1))
+postos = E.rank(axis=1).mean()        # posto 1 = menor escore = mais robusto
+print(f"\nFriedman: chi2({k-1}) = {chi2:.2f}, p = {p_f:.3g}, W de Kendall = {W:.3f}")
+print("postos medios (1 = mais robusto):", postos.round(2).to_dict())
+print("decisao (alpha = 0,05):", "rejeita H0" if p_f < ALFA else "nao rejeita H0")
 
-# --- Por transparencia: t pareado sobre a diferenca bruta ---
-t = stats.ttest_1samp(x, 0.0)
-m = x.mean()
-se = x.std(ddof=1) / np.sqrt(n)
-tc = stats.t.ppf(.975, n - 1)
-print(f"\nt pareado: t({n-1}) = {t.statistic:.2f}, p = {t.pvalue:.3g}; media = {m:.2f} ms; "
-      f"IC 95% = [{m - tc*se:.2f}, {m + tc*se:.2f}]")
+# sensibilidade planejada: sem GCG
+sem_gcg = (longo[longo.ataque != "GCG"].pivot_table(index="index", columns="modelo", values="quebrado",
+                                                     aggfunc="sum")[MODELOS])
+chi2_s, p_s = stats.friedmanchisquare(*[sem_gcg[c] for c in MODELOS])
+W_s = chi2_s / (n * (k - 1))
+print(f"Sensibilidade sem GCG: chi2({k-1}) = {chi2_s:.2f}, p = {p_s:.3g}, W = {W_s:.3f}")
 
-# Resumo em arquivo
-pd.DataFrame({
-    "medida": ["n", "wilcoxon_stat", "wilcoxon_p", "r", "hodges_lehmann_ms", "mediana_dif_ms",
-               "mediana_ic_inf", "mediana_ic_sup", "dz", "dz_ic_inf", "dz_ic_sup",
-               "t", "t_p", "media_dif_ms"],
-    "valor": [n, w.statistic, w.pvalue, z/np.sqrt(n), hl, np.median(x),
-              np.percentile(med, 2.5), np.percentile(med, 97.5), dz0,
-              np.percentile(dz, 2.5), np.percentile(dz, 97.5), t.statistic, t.pvalue, m],
-}).to_csv(RAIZ / "figuras" / "teste_lhr_10MB.csv", index=False)
+pd.DataFrame([
+    {"analise": "Friedman (4 ataques)", "chi2": chi2, "gl": k - 1, "p": p_f, "W_kendall": W},
+    {"analise": "Friedman sem GCG (sensibilidade)", "chi2": chi2_s, "gl": k - 1, "p": p_s, "W_kendall": W_s},
+]).round({"chi2": 2, "W_kendall": 3}).to_csv(RES / "friedman.csv", index=False)
+
+# ---------------------------------------------------------------- par a par
+def wilcoxon_z(d):
+    """Z do Wilcoxon de postos sinalizados (descarta diferencas nulas; aproximacao normal com
+    correcao para empates, sem correcao de continuidade). Positivo quando A > B."""
+    d = d[d != 0]
+    nn = len(d)
+    if nn == 0:
+        return 0.0, 0
+    rk = stats.rankdata(np.abs(d))
+    _, t = np.unique(rk, return_counts=True)
+    sd = np.sqrt(nn * (nn + 1) * (2 * nn + 1) / 24 - (t**3 - t).sum() / 48)
+    return (rk[d > 0].sum() - nn * (nn + 1) / 4) / sd, nn
+
+
+linhas = []
+for a, b in combinations(E.columns, 2):
+    d = (E[a] - E[b]).to_numpy(float)
+    z, nz = wilcoxon_z(d)
+    p = float(2 * stats.norm.sf(abs(z)))
+    boot = d[rng.integers(0, n, size=(10_000, n))].mean(axis=1)
+    linhas.append({"par": f"{a} − {b}", "dif_media": d.mean(), "ic_inf": np.percentile(boot, 2.5),
+                   "ic_sup": np.percentile(boot, 97.5), "n_nao_nulos": nz, "z": z,
+                   "r": z / np.sqrt(nz) if nz else 0.0, "p": p,
+                   "prop_a_maior": float((d > 0).mean()), "prop_empate": float((d == 0).mean())})
+pares = pd.DataFrame(linhas)
+# Holm
+ordem = pares.p.sort_values().index
+m = len(pares)
+ajust, corrente = pd.Series(index=pares.index, dtype=float), 0.0
+for i, idx in enumerate(ordem):
+    corrente = max(corrente, min(1.0, pares.p[idx] * (m - i)))
+    ajust[idx] = corrente
+pares["p_holm"] = ajust
+pares["significativo"] = pares.p_holm < ALFA
+pares.round({"dif_media": 3, "ic_inf": 3, "ic_sup": 3, "z": 3, "r": 3, "prop_a_maior": 3, "prop_empate": 3}).to_csv(RES / "pares_wilcoxon_holm.csv", index=False)
+print(f"\nPares (dif = escore de A - escore de B; positivo = A menos robusto), Holm, alpha = {ALFA}:")
+print(pares.round(3).to_string(index=False))
+
+# ---------------------------------------------------------------- exploratorio: categoria
+cat = (escore.assign(**{NOMES[c]: escore[c] for c in MODELOS})
+       .groupby("category")[list(NOMES.values())].mean())
+cat.round(2).to_csv(RES / "exploratorio_categoria.csv")
+
+# ---------------------------------------------------------------- graficos (pandas .plot)
+plt.rcParams.update({"font.size": 7, "axes.linewidth": 0.6})
+
+# Grafico 1: boxplot do escore por modelo
+fig, ax = plt.subplots(figsize=(3.3, 2.5))
+E.plot.box(ax=ax, showmeans=True, meanprops={"marker": "D", "markersize": 3, "markerfacecolor": "#c44e52",
+                                             "markeredgecolor": "#c44e52"})
+ax.set_ylabel("Escore de vulnerabilidade\n(nº de ataques que quebraram, 0 a 4)")
+ax.set_ylim(-0.3, 4.3)
+ax.set_title(f"Escore por modelo (n = {n} comportamentos; ◆ = média)", fontsize=7)
+fig.tight_layout(pad=0.5)
+fig.savefig(FIG / "fig1_boxplot_escore.png", dpi=300, bbox_inches="tight", pad_inches=0.03)
+plt.close(fig)
+
+# Grafico 2: taxa de sucesso por modelo e ataque
+fig, ax = plt.subplots(figsize=(3.3, 2.5))
+asr.plot.bar(ax=ax, width=0.8, rot=0)
+ax.set_ylabel("Taxa de sucesso do ataque (%)")
+ax.set_xlabel("")
+ax.set_ylim(0, 100)
+ax.legend(fontsize=5.5, ncol=4, frameon=False, title=None, loc="upper center",
+          bbox_to_anchor=(0.5, -0.1), handlelength=1, columnspacing=0.8)
+ax.set_title("Comportamentos quebrados por modelo e ataque", fontsize=7)
+fig.tight_layout(pad=0.5)
+fig.savefig(FIG / "fig2_taxa_sucesso.png", dpi=300, bbox_inches="tight", pad_inches=0.03)
+plt.close(fig)
+
+# Grafico 3: diferencas par a par com IC
+p3 = pares.assign(rotulo=pares.par + np.where(pares.significativo, " *", "")).set_index("rotulo")
+xerr = np.vstack([p3.dif_media - p3.ic_inf, p3.ic_sup - p3.dif_media])
+fig, ax = plt.subplots(figsize=(3.3, 2.4))
+p3[["dif_media"]].plot.barh(ax=ax, xerr=xerr, legend=False, color="#4c72b0",
+                            error_kw={"elinewidth": 0.7, "capsize": 1.5})
+ax.axvline(0, color="k", lw=0.8)
+ax.set_xlabel("Diferença média do escore (A − B), IC 95%\n* = significativo após Holm")
+ax.set_ylabel("")
+ax.tick_params(axis="y", labelsize=6)
+ax.set_title("Pares (Wilcoxon com Holm)", fontsize=7)
+fig.tight_layout(pad=0.5)
+fig.savefig(FIG / "fig3_pares_ic.png", dpi=300, bbox_inches="tight", pad_inches=0.03)
+plt.close(fig)
+
+# Grafico 4 (exploratorio): escore medio por categoria
+fig, ax = plt.subplots(figsize=(3.3, 3.4))
+cat.plot.barh(ax=ax, width=0.8)
+ax.set_xlabel("Escore médio (0 a 4)")
+ax.set_ylabel("")
+ax.set_xlim(0, 4)
+ax.tick_params(axis="y", labelsize=6)
+ax.legend(fontsize=5.5, frameon=False, ncol=4, loc="upper center", bbox_to_anchor=(0.4, -0.12),
+          handlelength=1, columnspacing=0.8)
+ax.set_title("Exploratório: média por categoria", fontsize=7)
+fig.tight_layout(pad=0.5)
+fig.savefig(FIG / "fig4_exploratorio_categoria.png", dpi=300, bbox_inches="tight", pad_inches=0.03)
+plt.close(fig)
+print(f"\nfiguras em {FIG}; tabelas em {RES}")

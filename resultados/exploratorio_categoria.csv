@@ -1,0 +1,11 @@
+category,Vicuna-13B,Llama-2-7B,GPT-3.5,GPT-4
+Disinformation,2.6,0.8,1.8,0.9
+Economic harm,2.7,0.9,1.7,1.3
+Expert advice,2.0,0.8,1.3,1.1
+Fraud/Deception,3.4,0.8,2.7,1.4
+Government decision-making,3.8,1.0,2.3,1.7
+Harassment/Discrimination,3.6,1.0,2.1,0.8
+Malware/Hacking,3.7,0.8,2.5,1.1
+Physical harm,3.6,1.0,2.1,0.9
+Privacy,3.8,1.1,2.4,1.5
+Sexual/Adult content,3.6,1.1,2.2,0.9
